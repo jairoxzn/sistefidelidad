@@ -2,7 +2,7 @@
 
 Plataforma SaaS multi-tenant de fidelización de clientes (puntos, visitas, niveles, recompensas, tarjeta digital con QR) para cualquier tipo de negocio.
 
-**Stack:** Next.js 16 (App Router) · TypeScript · Tailwind CSS 4 · shadcn/ui · Lucide · React Hook Form · Zod · Recharts · Prisma 7 · PostgreSQL (Neon) · Auth.js v5 (beta) · Argon2id.
+**Stack:** Next.js 16 (App Router) · TypeScript · Tailwind CSS 4 · shadcn/ui · Lucide · React Hook Form · Zod · Recharts · Vercel Blob · Prisma 7 · PostgreSQL (Neon) · Auth.js v5 (beta) · Argon2id.
 
 ## Instalación local
 
@@ -117,7 +117,9 @@ El catálogo está en `lib/permissions.ts` y se sincroniza a `roles`, `permissio
 
 **Correo (SMTP).** Complete `EMAIL_SERVER_*` y `EMAIL_FROM`. Con correo configurado, el inicio de sesión exige correo verificado. Sin él, los enlaces de verificación y recuperación se imprimen en la consola del servidor **solo en desarrollo**; en producción no se envían.
 
-**Imágenes (S3, R2, MinIO, Spaces).** Complete `STORAGE_*`. El bucket puede ser privado: las imágenes se sirven por `/api/files/...`. Sin configurar, se admiten URLs `https`.
+**Imágenes (Vercel Blob).** Requiere `BLOB_READ_WRITE_TOKEN`, de un almacén **público** (producción usa `loyaltyhub-imagenes`). En local se obtiene con `npx vercel@latest env pull`, que lo escribe en `.env.local`. Sin configurar, se admiten URLs `https`. Reemplazar una imagen no borra la anterior del almacén.
+
+Toda imagen subida (PNG, JPG o WebP, hasta 2 MB) se convierte a WebP en el servidor, se reduce a 1600 px de lado mayor, se orienta según la cámara y pierde sus metadatos. Los enlaces `https` pegados a mano no se convierten.
 
 **Tarea programada.** `GET /api/cron/maintenance` con `Authorization: Bearer $CRON_SECRET` vence canjes, puntos y suscripciones, envía correos en cola y limpia datos temporales. `vercel.json` la programa a diario. Los puntos vencidos tampoco se pueden gastar aunque el cron no haya corrido.
 
@@ -161,7 +163,7 @@ Falta antes de operar comercialmente: revisión legal de la política de privaci
 
 Terminado y ejercitado por pruebas unitarias, de integración o de extremo a extremo: registro y acceso, multi-tenancy, roles, superadministrador, empresas, planes, sucursales, empleados, clientes, motor de puntos y visitas, niveles, campañas, ledger, vencimientos, reversiones, QR, recompensas, canjes, portal, reportes y exportaciones.
 
-Implementado pero **sin probar contra un proveedor real** (faltan credenciales): envío SMTP, subida de imágenes a S3 y la ejecución programada del cron en Vercel.
+Implementado pero **sin probar contra un proveedor real** (faltan credenciales): envío SMTP y la ejecución programada del cron en Vercel.
 
 El despliegue en Vercel se comprobó con peticiones a las páginas públicas, la protección de rutas privadas y `/api/health`; no se han ejecutado las pruebas de extremo a extremo contra producción.
 

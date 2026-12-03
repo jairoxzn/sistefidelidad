@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-/** Sube al almacenamiento S3 si está configurado; también admite una URL https. */
+/** Sube a Vercel Blob si está configurado; también admite una URL https. */
 export function ImageField({ id, value, onChange }: { id: string; value: string; onChange: (url: string) => void }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);

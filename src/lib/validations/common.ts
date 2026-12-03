@@ -58,12 +58,12 @@ export const requiredDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Seleccione 
 
 export const color = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Color hexadecimal, p. ej. #1C4E80");
 
-/** URL https o archivo subido a la propia plataforma. */
+/** URL https (las imágenes subidas también lo son). */
 export const imageUrl = z
   .string()
   .trim()
   .max(500)
-  .refine((v) => v === "" || v.startsWith("/api/files/") || /^https:\/\/[^\s"'()]+$/.test(v), "Use una URL https o suba una imagen")
+  .refine((v) => v === "" || /^https:\/\/[^\s"'()]+$/.test(v), "Use una URL https o suba una imagen")
   .nullish()
   .transform((v) => v || null);
 

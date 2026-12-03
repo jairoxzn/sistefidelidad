@@ -1,21 +1,9 @@
-/** Almacenamiento compatible con S3 (AWS, R2, MinIO, Spaces). Opcional. */
-import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+/** Imágenes en Vercel Blob (almacén público). Opcional: sin él se admiten URLs https. */
+import { put } from "@vercel/blob";
 import { randomUUID } from "node:crypto";
+import sharp from "sharp";
 
-export const storageConfigured = () =>
-  Boolean(process.env.STORAGE_ENDPOINT && process.env.STORAGE_ACCESS_KEY && process.env.STORAGE_SECRET_KEY && process.env.STORAGE_BUCKET);
-
-function client() {
-  const endpoint = process.env.STORAGE_ENDPOINT!;
-  // La región se deduce del endpoint (AWS/Spaces); R2 y MinIO aceptan "auto".
-  const region = endpoint.match(/(?:s3[.-])?([a-z]{2}-[a-z]+-\d|[a-z]{3}\d)\.(?:amazonaws|digitaloceanspaces)\.com/)?.[1] ?? "auto";
-  return new S3Client({
-    endpoint,
-    region,
-    forcePathStyle: true,
-    credentials: { accessKeyId: process.env.STORAGE_ACCESS_KEY!, secretAccessKey: process.env.STORAGE_SECRET_KEY! },
-  });
-}
+export const storageConfigured = () => Boolean(process.env.BLOB_READ_WRITE_TOKEN);
 
 /** Tipo real según los primeros bytes: no se confía en el nombre ni en la cabecera. */
 export function detectImage(bytes: Uint8Array): { ext: string; type: string } | null {
@@ -26,10 +14,29 @@ export function detectImage(bytes: Uint8Array): { ext: string; type: string } | 
   return null;
 }
 
-export async function putImage(tenantId: string, bytes: Uint8Array, image: { ext: string; type: string }) {
-  const key = `tenants/${tenantId}/${randomUUID()}.${image.ext}`;
-  await client().send(new PutObjectCommand({ Bucket: process.env.STORAGE_BUCKET, Key: key, Body: bytes, ContentType: image.type }));
-  return `/api/files/${key}`;
+/** Lado mayor de la imagen guardada: de sobra para portadas en pantallas de alta densidad. */
+export const MAX_SIDE = 1600;
+
+/**
+ * Convierte a WebP, reduce las imágenes muy grandes, aplica la orientación de la
+ * cámara y descarta los metadatos (una foto puede llevar la ubicación GPS).
+ * Lanza un error si el archivo está dañado o tiene demasiados píxeles.
+ */
+export function toWebp(bytes: Uint8Array): Promise<Buffer> {
+  return sharp(bytes, { limitInputPixels: 40_000_000 })
+    .rotate()
+    .resize({ width: MAX_SIDE, height: MAX_SIDE, fit: "inside", withoutEnlargement: true })
+    .webp({ quality: 82 })
+    .toBuffer();
 }
 
-export const getObject = (key: string) => client().send(new GetObjectCommand({ Bucket: process.env.STORAGE_BUCKET, Key: key }));
+/** Guarda una imagen ya convertida con `toWebp` y devuelve su URL pública. */
+export async function putImage(tenantId: string, webp: Buffer) {
+  const { url } = await put(`tenants/${tenantId}/${randomUUID()}.webp`, webp, {
+    access: "public",
+    contentType: "image/webp",
+    // El nombre es único: el contenido de una URL nunca cambia.
+    cacheControlMaxAge: 31_536_000,
+  });
+  return url;
+}

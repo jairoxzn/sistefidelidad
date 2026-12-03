@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { can } from "@/lib/context";
 import { rateLimit } from "@/lib/rate-limit";
-import { detectImage, putImage, storageConfigured } from "@/lib/storage";
+import { detectImage, putImage, storageConfigured, toWebp } from "@/lib/storage";
 import { getCurrentUser, requireStaff } from "@/lib/tenant-context";
 
 const MAX_BYTES = 2 * 1024 * 1024;
@@ -25,13 +25,19 @@ export async function POST(request: Request) {
   if (!(file instanceof File)) return fail("Falta el archivo", 400);
   if (file.size > MAX_BYTES) return fail("La imagen no debe superar 2 MB", 413);
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const image = detectImage(bytes);
-  if (!image) return fail("Solo se admiten imágenes PNG, JPG o WebP", 415);
+  if (!detectImage(bytes)) return fail("Solo se admiten imágenes PNG, JPG o WebP", 415);
+
+  let webp: Buffer;
+  try {
+    webp = await toWebp(bytes);
+  } catch {
+    return fail("No se pudo procesar la imagen. Revise que no esté dañada o sea demasiado grande.", 415);
+  }
 
   try {
-    return NextResponse.json({ url: await putImage(ctx.tenantId, bytes, image) });
+    return NextResponse.json({ url: await putImage(ctx.tenantId, webp) });
   } catch (error) {
-    console.error("Fallo al subir a S3", error);
+    console.error("Fallo al subir a Vercel Blob", error);
     return fail("El almacenamiento rechazó la subida. Revise la configuración.", 502);
   }
 }
