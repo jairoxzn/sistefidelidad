@@ -123,7 +123,7 @@ El catálogo está en `lib/permissions.ts` y se sincroniza a `roles`, `permissio
 
 **Producción actual:** https://loyaltyhub-five.vercel.app (proyecto `loyaltyhub`, base `neondb_prod`, sin datos demo).
 
-- Publicar cambios: `npx vercel@latest deploy --prod` (no hay repositorio git conectado).
+- Publicar cambios: `npx vercel@latest deploy --prod` (Vercel no está conectado a GitHub: hacer `git push` no despliega).
 - Cambios de esquema: antes de publicar, ejecute `npm run db:deploy` con `DIRECT_URL` apuntando a `neondb_prod`.
 - Superadministrador de producción: `npm run superadmin:create:prod -- correo "Nombre"`.
 - Si cambia la contraseña de la base, actualice `DATABASE_URL` y `DIRECT_URL` en Vercel y vuelva a publicar.
