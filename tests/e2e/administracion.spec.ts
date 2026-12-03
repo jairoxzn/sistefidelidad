@@ -16,6 +16,8 @@ test("administración: marca, programa, campañas, sucursales, pagos y superadmi
 
   await test.step("marca y datos de la empresa", async () => {
     await page.goto("/dashboard/settings");
+    // El valor actual aparece al hidratar: escribir antes se perdería.
+    await expect(page.getByLabel("Color principal")).toHaveValue("#1c4e80");
     await page.getByLabel("Color principal").fill("#7c2d5c");
     await page.getByLabel("Nombre de los puntos").fill("estrellas");
     await page.getByLabel("Mensaje de bienvenida").fill("Bienvenido al club");

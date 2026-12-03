@@ -152,7 +152,7 @@ export function OperatePanel({ branches, pointsLabel, initialCustomerId }: {
             <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-4">
               <div>
                 <Link href={`/dashboard/customers/${customer.id}`} className="text-lg font-semibold hover:underline">{customer.name}</Link>
-                <p className="text-sm text-muted-foreground">{customer.phone}{customer.tier && ` · Nivel ${customer.tier}`}</p>
+                <p className="text-sm text-muted-foreground">Socio N.º {customer.memberNumber} · {customer.phone}{customer.tier && ` · Nivel ${customer.tier}`}</p>
               </div>
               <div className="text-right">
                 <p className="text-5xl font-semibold tracking-tight tabular-nums text-primary" data-testid="balance">{formatNumber(customer.balance)}</p>

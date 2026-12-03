@@ -248,6 +248,8 @@ model Tenant {
   pointsLabel    String  @default("puntos") @map("points_label")
   welcomeMessage String? @map("welcome_message")
   terms          String?
+  // Último número de socio entregado; lo incrementa un trigger.
+  memberSeq      Int     @default(0) @map("member_seq")
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
@@ -266,8 +268,8 @@ model Tenant {
 }
 
 model Role {
-  id          String   @id @default(uuid()) @db.Uuid
-  code        RoleCode @unique
+  id          String           @id @default(uuid()) @db.Uuid
+  code        RoleCode         @unique
   name        String
   permissions RolePermission[]
   members     TenantMember[]
@@ -329,7 +331,7 @@ model Branch {
   createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz
   updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz
 
-  tenant       Tenant              @relation(fields: [tenantId], references: [id])
+  tenant       Tenant               @relation(fields: [tenantId], references: [id])
   staff        StaffBranch[]
   transactions LoyaltyTransaction[]
   ruleLinks    LoyaltyRuleBranch[]
@@ -374,22 +376,24 @@ model StaffBranch {
 // ───────────────────────────── Clientes ─────────────────────────────
 
 model Customer {
-  id        String       @id @default(uuid()) @db.Uuid
-  tenantId  String       @map("tenant_id") @db.Uuid
-  firstName String       @map("first_name")
-  lastName  String       @map("last_name")
-  phone     String
-  email     String?
-  documentId String?     @map("document_id")
-  birthDate DateTime?    @map("birth_date") @db.Date
-  status    RecordStatus @default(ACTIVE)
+  id           String       @id @default(uuid()) @db.Uuid
+  tenantId     String       @map("tenant_id") @db.Uuid
+  firstName    String       @map("first_name")
+  lastName     String       @map("last_name")
+  phone        String
+  // Correlativo por empresa; lo asigna la base al insertar.
+  memberNumber Int          @default(0) @map("member_number")
+  email        String?
+  documentId   String?      @map("document_id")
+  birthDate    DateTime?    @map("birth_date") @db.Date
+  status       RecordStatus @default(ACTIVE)
 
   // Acceso al portal (credenciales independientes por negocio).
-  portalPasswordHash    String?   @map("portal_password_hash")
-  portalSessionVersion  Int       @default(0) @map("portal_session_version")
-  activationCodeHash    String?   @map("activation_code_hash")
-  activationExpiresAt   DateTime? @map("activation_expires_at") @db.Timestamptz
-  lastActivityAt        DateTime? @map("last_activity_at") @db.Timestamptz
+  portalPasswordHash   String?   @map("portal_password_hash")
+  portalSessionVersion Int       @default(0) @map("portal_session_version")
+  activationCodeHash   String?   @map("activation_code_hash")
+  activationExpiresAt  DateTime? @map("activation_expires_at") @db.Timestamptz
+  lastActivityAt       DateTime? @map("last_activity_at") @db.Timestamptz
 
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
@@ -405,6 +409,7 @@ model Customer {
   notifications  Notification[]
 
   @@unique([tenantId, phone])
+  @@unique([tenantId, memberNumber])
   @@unique([tenantId, id])
   @@index([tenantId, lastName, firstName])
   @@index([tenantId, createdAt])
@@ -517,12 +522,12 @@ model LoyaltyTier {
 }
 
 model LoyaltyTierHistory {
-  id         String   @id @default(uuid()) @db.Uuid
-  tenantId   String   @map("tenant_id") @db.Uuid
-  accountId  String   @map("account_id") @db.Uuid
-  fromName   String?  @map("from_name")
-  toName     String?  @map("to_name")
-  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  fromName  String?  @map("from_name")
+  toName    String?  @map("to_name")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   account LoyaltyAccount @relation(fields: [tenantId, accountId], references: [tenantId, id])
 
@@ -726,24 +731,24 @@ model RewardBranch {
 }
 
 model RewardRedemption {
-  id             String           @id @default(uuid()) @db.Uuid
-  tenantId       String           @map("tenant_id") @db.Uuid
-  customerId     String           @map("customer_id") @db.Uuid
-  accountId      String           @map("account_id") @db.Uuid
-  rewardId       String           @map("reward_id") @db.Uuid
-  transactionId  String           @map("transaction_id") @db.Uuid
-  branchId       String?          @map("branch_id") @db.Uuid
-  source         RedemptionSource @default(POINTS)
-  status         RedemptionStatus @default(PENDING)
-  code           String
-  pointsSpent    Decimal          @map("points_spent") @db.Decimal(14, 2)
-  stockReserved  Boolean          @default(false) @map("stock_reserved")
-  expiresAt      DateTime         @map("expires_at") @db.Timestamptz
-  confirmedAt    DateTime?        @map("confirmed_at") @db.Timestamptz
-  confirmedById  String?          @map("confirmed_by_id") @db.Uuid
-  cancelledAt    DateTime?        @map("cancelled_at") @db.Timestamptz
-  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+  id            String           @id @default(uuid()) @db.Uuid
+  tenantId      String           @map("tenant_id") @db.Uuid
+  customerId    String           @map("customer_id") @db.Uuid
+  accountId     String           @map("account_id") @db.Uuid
+  rewardId      String           @map("reward_id") @db.Uuid
+  transactionId String           @map("transaction_id") @db.Uuid
+  branchId      String?          @map("branch_id") @db.Uuid
+  source        RedemptionSource @default(POINTS)
+  status        RedemptionStatus @default(PENDING)
+  code          String
+  pointsSpent   Decimal          @map("points_spent") @db.Decimal(14, 2)
+  stockReserved Boolean          @default(false) @map("stock_reserved")
+  expiresAt     DateTime         @map("expires_at") @db.Timestamptz
+  confirmedAt   DateTime?        @map("confirmed_at") @db.Timestamptz
+  confirmedById String?          @map("confirmed_by_id") @db.Uuid
+  cancelledAt   DateTime?        @map("cancelled_at") @db.Timestamptz
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime         @updatedAt @map("updated_at") @db.Timestamptz
 
   customer       Customer               @relation(fields: [tenantId, customerId], references: [tenantId, id])
   account        LoyaltyAccount         @relation(fields: [tenantId, accountId], references: [tenantId, id])

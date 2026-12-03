@@ -10,7 +10,7 @@ import { can } from "@/lib/context";
 import { TRANSACTION_TYPES } from "@/lib/labels";
 import { isUuid } from "@/lib/prisma";
 import { requireStaff } from "@/lib/tenant-context";
-import { formatDate, formatDateTime, formatDay, formatMoney, formatNumber } from "@/lib/utils/format";
+import { formatDate, formatDateTime, formatDay, formatMemberNumber, formatMoney, formatNumber } from "@/lib/utils/format";
 import { activationCodeAction, regenerateCardAction, saveCustomerAction } from "@/modules/customers/actions";
 import { getCustomerDetail } from "@/modules/customers/service";
 import { adjustAction } from "@/modules/loyalty/actions";
@@ -28,7 +28,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
 
   return (
     <>
-      <PageHeader title={`${customer.firstName} ${customer.lastName}`} description={`${customer.phone}${customer.email ? ` · ${customer.email}` : ""}`}>
+      <PageHeader title={`${customer.firstName} ${customer.lastName}`} description={`Socio N.º ${formatMemberNumber(customer.memberNumber)} · ${customer.phone}${customer.email ? ` · ${customer.email}` : ""}`}>
         <StatusBadge status={customer.status} />
         {can(ctx, "operations.register") && (
           <Button asChild size="sm"><Link href={`/dashboard/operate?customer=${customer.id}`}><ScanLine /> Operar</Link></Button>

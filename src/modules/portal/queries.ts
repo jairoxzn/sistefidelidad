@@ -1,6 +1,7 @@
 /** Lecturas del portal. customerId proviene siempre de la sesión del cliente. */
 import { withTenant } from "@/lib/prisma";
 import { loadCustomerSummary } from "@/modules/customers/service";
+import { buildCardView } from "@/modules/portal/card";
 import { ensureCard, qrSvg } from "@/services/qr-service";
 
 export async function getPortalOverview(tenantId: string, customerId: string) {
@@ -17,7 +18,44 @@ export async function getPortalOverview(tenantId: string, customerId: string) {
       include: { reward: { select: { name: true } } },
       orderBy: { createdAt: "desc" },
     });
-    return { ...summary, card, promotions, pending };
+    const { rule, program, account, customer } = summary;
+    const visitPrize = rule?.visitRewardId
+      ? await tx.reward.findFirst({ where: { id: rule.visitRewardId, tenantId }, select: { name: true } })
+      : null;
+    const rewards = await tx.reward.findMany({
+      where: {
+        tenantId,
+        status: "ACTIVE",
+        pointsCost: { gt: 0 },
+        minTierId: null,
+        AND: [
+          { OR: [{ stock: null }, { stock: { gt: 0 } }] },
+          { OR: [{ validFrom: null }, { validFrom: { lte: now } }] },
+          { OR: [{ validTo: null }, { validTo: { gte: now } }] },
+        ],
+      },
+      select: { name: true, pointsCost: true },
+      orderBy: { pointsCost: "asc" },
+    });
+    // El cliente no tiene local asignado: se muestra el de su última operación.
+    const lastVisit = await tx.loyaltyTransaction.findFirst({
+      where: { tenantId, customerId, status: "COMPLETED", branchId: { not: null } },
+      select: { branch: { select: { name: true } } },
+      orderBy: { createdAt: "desc" },
+    });
+    const pointsLabel = (await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { pointsLabel: true } })).pointsLabel;
+    const view = buildCardView({
+      programType: program?.type ?? null,
+      pointsLabel,
+      balance: Number(summary.balance),
+      memberNumber: customer.memberNumber,
+      customerName: `${customer.firstName} ${customer.lastName}`,
+      tier: account?.tier?.name ?? null,
+      visits: rule ? { done: account?.visitProgress ?? 0, total: rule.visitsRequired, prize: visitPrize?.name ?? null } : null,
+      rewards: rewards.map((r) => ({ name: r.name, cost: Number(r.pointsCost) })),
+      lastBranch: lastVisit?.branch?.name ?? null,
+    });
+    return { ...summary, card, view, promotions, pending };
   });
   return { ...data, qr: await qrSvg(data.card.token) };
 }

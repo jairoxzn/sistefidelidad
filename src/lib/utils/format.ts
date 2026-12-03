@@ -13,6 +13,9 @@ export const formatMoney = (value: Numeric | null | undefined) =>
 export const formatNumber = (value: Numeric | null | undefined) =>
   toNumber(value).toLocaleString("es-PE", { maximumFractionDigits: 2 });
 
+/** Número de socio como se imprime en la tarjeta: 42 → "0042". */
+export const formatMemberNumber = (value: number) => String(value).padStart(4, "0");
+
 export const formatDate = (value: Date | string | null | undefined) =>
   value ? new Date(value).toLocaleDateString("es-PE", { timeZone: TIME_ZONE, day: "2-digit", month: "short", year: "numeric" }) : "—";
 

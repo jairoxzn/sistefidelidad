@@ -41,15 +41,14 @@ export default async function PortalHome({ params }: { params: Promise<{ slug: s
   }
 
   const data = await getPortalOverview(tenant.id, session.customerId);
-  const { account, rule, nextTier, program } = data;
+  const { nextTier, program } = data;
   const bySpend = program?.tierBasis === "LIFETIME_SPEND";
 
   return (
     <div className="grid gap-4">
       <p className="text-sm text-muted-foreground">Hola, <span className="font-medium text-foreground">{session.firstName}</span>.</p>
-      <LoyaltyCard logoUrl={tenant.logoUrl} programName={tenant.programName} tradeName={tenant.tradeName}
-        customerName={`${data.customer.firstName} ${data.customer.lastName}`} balance={formatNumber(data.balance)}
-        pointsLabel={tenant.pointsLabel} tier={account?.tier?.name ?? null} qrSvg={data.qr} />
+      <LoyaltyCard card={data.view} logoUrl={tenant.logoUrl} coverUrl={tenant.coverUrl} tradeName={tenant.tradeName}
+        programName={tenant.programName} primaryColor={tenant.primaryColor} qrSvg={data.qr} />
 
       {nextTier && (
         <Panel>
@@ -58,19 +57,6 @@ export default async function PortalHome({ params }: { params: Promise<{ slug: s
               Le faltan <strong>{bySpend ? formatMoney(Number(nextTier.threshold) - data.tierValue) : `${formatNumber(Number(nextTier.threshold) - data.tierValue)} ${tenant.pointsLabel}`}</strong> para el nivel {nextTier.name}.
             </p>
             <Progress value={Math.min(100, (data.tierValue / Number(nextTier.threshold)) * 100)} aria-label="Progreso al siguiente nivel" />
-          </div>
-        </Panel>
-      )}
-
-      {program && program.type !== "POINTS" && rule && (
-        <Panel title="Visitas">
-          <div className="p-4">
-            <div className="flex flex-wrap gap-2" aria-label={`${account?.visitProgress ?? 0} de ${rule.visitsRequired} visitas`}>
-              {Array.from({ length: rule.visitsRequired }, (_, i) => (
-                <span key={i} className={`size-6 rounded-full border-2 border-primary ${i < (account?.visitProgress ?? 0) ? "bg-primary" : ""}`} />
-              ))}
-            </div>
-            <p className="mt-2 text-sm text-muted-foreground">{account?.visitProgress ?? 0} de {rule.visitsRequired} visitas para su premio.</p>
           </div>
         </Panel>
       )}

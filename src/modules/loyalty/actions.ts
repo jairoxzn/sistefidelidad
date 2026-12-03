@@ -4,6 +4,7 @@ import { z } from "zod";
 import { runAction } from "@/lib/action";
 import { requireStaff } from "@/lib/tenant-context";
 import { withTenant } from "@/lib/prisma";
+import { formatMemberNumber } from "@/lib/utils/format";
 import { uuid } from "@/lib/validations/common";
 import { adjustSchema, programSchema, purchaseSchema, reverseSchema, ruleSchema, tierSchema, visitSchema } from "@/lib/validations/loyalty";
 import { loadCustomerSummary, searchCustomers } from "@/modules/customers/service";
@@ -47,6 +48,7 @@ export async function operationCustomerAction(customerId: string) {
         id: summary.customer.id,
         name: `${summary.customer.firstName} ${summary.customer.lastName}`,
         phone: summary.customer.phone,
+        memberNumber: formatMemberNumber(summary.customer.memberNumber),
         status: summary.customer.status,
         balance: Number(summary.balance),
         tier: summary.account?.tier?.name ?? null,
