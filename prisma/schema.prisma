@@ -1,0 +1,957 @@
+// LoyaltyHub — esquema multi-tenant (base compartida, separación por tenant_id).
+// Las relaciones entre tablas de negocio usan claves foráneas compuestas
+// (tenant_id, id) para que sea imposible referenciar filas de otra empresa.
+// Los triggers, CHECK y políticas RLS viven en migraciones SQL.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum RoleCode {
+  BUSINESS_ADMIN
+  MANAGER
+  OPERATOR
+  CUSTOMER
+  SUPERADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum RecordStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum TokenType {
+  EMAIL_VERIFICATION
+  PASSWORD_RESET
+}
+
+enum ProgramType {
+  POINTS
+  VISITS
+  HYBRID
+}
+
+enum TierBasis {
+  LIFETIME_POINTS
+  LIFETIME_SPEND
+}
+
+enum TransactionType {
+  PURCHASE
+  VISIT
+  REDEMPTION
+  ADJUSTMENT
+  BONUS
+  REFUND
+  EXPIRATION
+  REVERSAL
+}
+
+enum TransactionStatus {
+  COMPLETED
+  REVERSED
+}
+
+enum LedgerType {
+  EARN
+  REDEEM
+  ADJUSTMENT
+  BONUS
+  REFUND
+  EXPIRATION
+  REVERSAL
+}
+
+enum CardStatus {
+  ACTIVE
+  REVOKED
+}
+
+enum RewardType {
+  FREE_PRODUCT
+  FREE_SERVICE
+  PERCENT_DISCOUNT
+  FIXED_DISCOUNT
+  COUPON
+  GIFT
+}
+
+enum RedemptionStatus {
+  PENDING
+  CONFIRMED
+  EXPIRED
+  CANCELLED
+}
+
+enum RedemptionSource {
+  POINTS
+  VISITS
+}
+
+enum StockMovementType {
+  INITIAL
+  RESTOCK
+  RESERVE
+  RELEASE
+  CORRECTION
+}
+
+enum CampaignType {
+  DOUBLE_POINTS
+  FIRST_PURCHASE
+  BIRTHDAY
+  INACTIVE_CUSTOMERS
+  SEASONAL
+}
+
+enum CampaignBenefit {
+  MULTIPLIER
+  BONUS_POINTS
+}
+
+enum CampaignStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  ENDED
+}
+
+enum ConsentChannel {
+  EMAIL
+  WHATSAPP
+  SMS
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  SUSPENDED
+  CANCELLED
+  EXPIRED
+}
+
+enum BillingCycle {
+  MONTHLY
+  YEARLY
+}
+
+enum PaymentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum PaymentMethod {
+  CASH
+  BANK_TRANSFER
+  YAPE
+  PLIN
+  CARD
+  OTHER
+}
+
+// ───────────────────────────── Plataforma ─────────────────────────────
+
+model User {
+  id              String     @id @default(uuid()) @db.Uuid
+  email           String     @unique
+  name            String
+  passwordHash    String     @map("password_hash")
+  status          UserStatus @default(ACTIVE)
+  isSuperAdmin    Boolean    @default(false) @map("is_super_admin")
+  isDemo          Boolean    @default(false) @map("is_demo")
+  emailVerifiedAt DateTime?  @map("email_verified_at") @db.Timestamptz
+  // Al incrementarse invalida todas las sesiones emitidas.
+  sessionVersion  Int        @default(0) @map("session_version")
+  lastLoginAt     DateTime?  @map("last_login_at") @db.Timestamptz
+  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+
+  memberships TenantMember[]
+  tokens      AuthToken[]
+
+  @@map("users")
+}
+
+model AuthToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  type      TokenType
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz
+  usedAt    DateTime? @map("used_at") @db.Timestamptz
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, type])
+  @@map("auth_tokens")
+}
+
+model RateLimit {
+  key         String   @id
+  count       Int
+  windowStart DateTime @map("window_start") @db.Timestamptz
+
+  @@map("rate_limits")
+}
+
+model PlatformSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("platform_settings")
+}
+
+model Tenant {
+  id        String       @id @default(uuid()) @db.Uuid
+  slug      String       @unique
+  tradeName String       @map("trade_name")
+  legalName String?      @map("legal_name")
+  taxId     String?      @map("tax_id")
+  category  String
+  address   String?
+  phone     String?
+  email     String?
+  logoUrl   String?      @map("logo_url")
+  // { facebook, instagram, tiktok, website, whatsapp }
+  social    Json         @default("{}")
+  status    TenantStatus @default(ACTIVE)
+
+  primaryColor   String  @default("#1C4E80") @map("primary_color")
+  secondaryColor String  @default("#00AEEF") @map("secondary_color")
+  programName    String  @default("Club de beneficios") @map("program_name")
+  coverUrl       String? @map("cover_url")
+  pointsLabel    String  @default("puntos") @map("points_label")
+  welcomeMessage String? @map("welcome_message")
+  terms          String?
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  members       TenantMember[]
+  branches      Branch[]
+  customers     Customer[]
+  programs      LoyaltyProgram[]
+  rewards       Reward[]
+  campaigns     Campaign[]
+  subscriptions Subscription[]
+  payments      Payment[]
+  auditLogs     AuditLog[]
+
+  @@map("tenants")
+}
+
+model Role {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        RoleCode @unique
+  name        String
+  permissions RolePermission[]
+  members     TenantMember[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String           @id @default(uuid()) @db.Uuid
+  code        String           @unique
+  description String
+  roles       RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String @map("role_id") @db.Uuid
+  permissionId String @map("permission_id") @db.Uuid
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model TenantMember {
+  id        String       @id @default(uuid()) @db.Uuid
+  tenantId  String       @map("tenant_id") @db.Uuid
+  userId    String       @map("user_id") @db.Uuid
+  roleId    String       @map("role_id") @db.Uuid
+  status    RecordStatus @default(ACTIVE)
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  user   User   @relation(fields: [userId], references: [id])
+  role   Role   @relation(fields: [roleId], references: [id])
+  staff  Staff?
+
+  @@unique([tenantId, userId])
+  @@unique([tenantId, id])
+  @@index([userId])
+  @@map("tenant_members")
+}
+
+// ───────────────────────────── Organización ─────────────────────────────
+
+model Branch {
+  id          String       @id @default(uuid()) @db.Uuid
+  tenantId    String       @map("tenant_id") @db.Uuid
+  name        String
+  address     String?
+  phone       String?
+  status      RecordStatus @default(ACTIVE)
+  allowEarn   Boolean      @default(true) @map("allow_earn")
+  allowRedeem Boolean      @default(true) @map("allow_redeem")
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+
+  tenant       Tenant              @relation(fields: [tenantId], references: [id])
+  staff        StaffBranch[]
+  transactions LoyaltyTransaction[]
+  ruleLinks    LoyaltyRuleBranch[]
+  rewardLinks  RewardBranch[]
+  redemptions  RewardRedemption[]
+
+  @@unique([tenantId, name])
+  @@unique([tenantId, id])
+  @@map("branches")
+}
+
+model Staff {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  memberId  String   @map("member_id") @db.Uuid
+  phone     String?
+  position  String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  member   TenantMember  @relation(fields: [tenantId, memberId], references: [tenantId, id])
+  branches StaffBranch[]
+
+  @@unique([tenantId, memberId])
+  @@unique([tenantId, id])
+  @@map("staff")
+}
+
+model StaffBranch {
+  tenantId String @map("tenant_id") @db.Uuid
+  staffId  String @map("staff_id") @db.Uuid
+  branchId String @map("branch_id") @db.Uuid
+
+  staff  Staff  @relation(fields: [tenantId, staffId], references: [tenantId, id], onDelete: Cascade)
+  branch Branch @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Cascade)
+
+  @@id([staffId, branchId])
+  @@index([tenantId, branchId])
+  @@map("staff_branches")
+}
+
+// ───────────────────────────── Clientes ─────────────────────────────
+
+model Customer {
+  id        String       @id @default(uuid()) @db.Uuid
+  tenantId  String       @map("tenant_id") @db.Uuid
+  firstName String       @map("first_name")
+  lastName  String       @map("last_name")
+  phone     String
+  email     String?
+  documentId String?     @map("document_id")
+  birthDate DateTime?    @map("birth_date") @db.Date
+  status    RecordStatus @default(ACTIVE)
+
+  // Acceso al portal (credenciales independientes por negocio).
+  portalPasswordHash    String?   @map("portal_password_hash")
+  portalSessionVersion  Int       @default(0) @map("portal_session_version")
+  activationCodeHash    String?   @map("activation_code_hash")
+  activationExpiresAt   DateTime? @map("activation_expires_at") @db.Timestamptz
+  lastActivityAt        DateTime? @map("last_activity_at") @db.Timestamptz
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  tenant         Tenant                @relation(fields: [tenantId], references: [id])
+  consents       CustomerConsent[]
+  accounts       LoyaltyAccount[]
+  cards          CustomerCard[]
+  transactions   LoyaltyTransaction[]
+  ledger         LoyaltyLedger[]
+  redemptions    RewardRedemption[]
+  participations CampaignParticipant[]
+  notifications  Notification[]
+
+  @@unique([tenantId, phone])
+  @@unique([tenantId, id])
+  @@index([tenantId, lastName, firstName])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, lastActivityAt])
+  @@map("customers")
+}
+
+model CustomerConsent {
+  id         String         @id @default(uuid()) @db.Uuid
+  tenantId   String         @map("tenant_id") @db.Uuid
+  customerId String         @map("customer_id") @db.Uuid
+  channel    ConsentChannel
+  granted    Boolean
+  source     String
+  createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz
+
+  customer Customer @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Cascade)
+
+  // Historial: el consentimiento vigente es el registro más reciente por canal.
+  @@index([tenantId, customerId, channel, createdAt])
+  @@map("customer_consents")
+}
+
+// ───────────────────────────── Fidelización ─────────────────────────────
+
+model LoyaltyProgram {
+  id        String       @id @default(uuid()) @db.Uuid
+  tenantId  String       @map("tenant_id") @db.Uuid
+  name      String
+  type      ProgramType  @default(POINTS)
+  tierBasis TierBasis    @default(LIFETIME_POINTS) @map("tier_basis")
+  status    RecordStatus @default(ACTIVE)
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+
+  tenant   Tenant           @relation(fields: [tenantId], references: [id])
+  rules    LoyaltyRule[]
+  accounts LoyaltyAccount[]
+  tiers    LoyaltyTier[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status])
+  @@map("loyalty_programs")
+}
+
+// Versionado: nunca se modifica una regla publicada, se crea una versión nueva.
+model LoyaltyRule {
+  id                String    @id @default(uuid()) @db.Uuid
+  tenantId          String    @map("tenant_id") @db.Uuid
+  programId         String    @map("program_id") @db.Uuid
+  version           Int
+  amountPerUnit     Decimal   @default(10) @map("amount_per_unit") @db.Decimal(12, 2)
+  pointsPerUnit     Decimal   @default(1) @map("points_per_unit") @db.Decimal(12, 2)
+  minPurchaseAmount Decimal   @default(0) @map("min_purchase_amount") @db.Decimal(12, 2)
+  bonusMinAmount    Decimal?  @map("bonus_min_amount") @db.Decimal(12, 2)
+  bonusPoints       Decimal   @default(0) @map("bonus_points") @db.Decimal(12, 2)
+  pointsExpireDays  Int?      @map("points_expire_days")
+  visitsRequired    Int       @default(10) @map("visits_required")
+  maxVisitsPerDay   Int       @default(1) @map("max_visits_per_day")
+  visitRewardId     String?   @map("visit_reward_id") @db.Uuid
+  conditions        String?
+  allBranches       Boolean   @default(true) @map("all_branches")
+  effectiveFrom     DateTime  @default(now()) @map("effective_from") @db.Timestamptz
+  effectiveTo       DateTime? @map("effective_to") @db.Timestamptz
+  createdById       String?   @map("created_by_id") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  program      LoyaltyProgram       @relation(fields: [tenantId, programId], references: [tenantId, id])
+  visitReward  Reward?              @relation(fields: [tenantId, visitRewardId], references: [tenantId, id], onDelete: NoAction)
+  branches     LoyaltyRuleBranch[]
+  transactions LoyaltyTransaction[]
+
+  @@unique([programId, version])
+  @@unique([tenantId, id])
+  @@index([tenantId, programId, effectiveTo])
+  @@map("loyalty_rules")
+}
+
+model LoyaltyRuleBranch {
+  tenantId String @map("tenant_id") @db.Uuid
+  ruleId   String @map("rule_id") @db.Uuid
+  branchId String @map("branch_id") @db.Uuid
+
+  rule   LoyaltyRule @relation(fields: [tenantId, ruleId], references: [tenantId, id], onDelete: Cascade)
+  branch Branch      @relation(fields: [tenantId, branchId], references: [tenantId, id])
+
+  @@id([ruleId, branchId])
+  @@map("loyalty_rule_branches")
+}
+
+model LoyaltyTier {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  programId String   @map("program_id") @db.Uuid
+  name      String
+  threshold Decimal  @db.Decimal(14, 2)
+  color     String   @default("#64748B")
+  benefits  String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  program  LoyaltyProgram   @relation(fields: [tenantId, programId], references: [tenantId, id])
+  accounts LoyaltyAccount[]
+  rewards  Reward[]
+
+  @@unique([programId, name])
+  @@unique([programId, threshold])
+  @@unique([tenantId, id])
+  @@map("loyalty_tiers")
+}
+
+model LoyaltyTierHistory {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  accountId  String   @map("account_id") @db.Uuid
+  fromName   String?  @map("from_name")
+  toName     String?  @map("to_name")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  account LoyaltyAccount @relation(fields: [tenantId, accountId], references: [tenantId, id])
+
+  @@index([tenantId, accountId])
+  @@map("loyalty_tier_history")
+}
+
+model LoyaltyAccount {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  customerId     String   @map("customer_id") @db.Uuid
+  programId      String   @map("program_id") @db.Uuid
+  balance        Decimal  @default(0) @db.Decimal(14, 2)
+  lifetimePoints Decimal  @default(0) @map("lifetime_points") @db.Decimal(14, 2)
+  lifetimeSpend  Decimal  @default(0) @map("lifetime_spend") @db.Decimal(14, 2)
+  visitCount     Int      @default(0) @map("visit_count")
+  visitProgress  Int      @default(0) @map("visit_progress")
+  tierId         String?  @map("tier_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  customer     Customer             @relation(fields: [tenantId, customerId], references: [tenantId, id])
+  program      LoyaltyProgram       @relation(fields: [tenantId, programId], references: [tenantId, id])
+  tier         LoyaltyTier?         @relation(fields: [tenantId, tierId], references: [tenantId, id], onDelete: NoAction)
+  transactions LoyaltyTransaction[]
+  ledger       LoyaltyLedger[]
+  lots         PointLot[]
+  tierHistory  LoyaltyTierHistory[]
+  redemptions  RewardRedemption[]
+
+  @@unique([customerId, programId])
+  @@unique([tenantId, id])
+  @@index([tenantId, customerId])
+  @@map("loyalty_accounts")
+}
+
+model LoyaltyTransaction {
+  id             String            @id @default(uuid()) @db.Uuid
+  tenantId       String            @map("tenant_id") @db.Uuid
+  accountId      String            @map("account_id") @db.Uuid
+  customerId     String            @map("customer_id") @db.Uuid
+  branchId       String?           @map("branch_id") @db.Uuid
+  ruleId         String?           @map("rule_id") @db.Uuid
+  userId         String?           @map("user_id") @db.Uuid
+  type           TransactionType
+  status         TransactionStatus @default(COMPLETED)
+  amount         Decimal           @default(0) @db.Decimal(12, 2)
+  points         Decimal           @default(0) @db.Decimal(14, 2)
+  visits         Int               @default(0)
+  description    String
+  reference      String?
+  idempotencyKey String            @map("idempotency_key")
+  requestHash    String            @map("request_hash")
+  reversesId     String?           @map("reverses_id") @db.Uuid
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz
+
+  account        LoyaltyAccount        @relation(fields: [tenantId, accountId], references: [tenantId, id])
+  customer       Customer              @relation(fields: [tenantId, customerId], references: [tenantId, id])
+  branch         Branch?               @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: NoAction)
+  rule           LoyaltyRule?          @relation(fields: [tenantId, ruleId], references: [tenantId, id], onDelete: NoAction)
+  reverses       LoyaltyTransaction?   @relation("Reversal", fields: [tenantId, reversesId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  reversedBy     LoyaltyTransaction[]  @relation("Reversal")
+  entries        LoyaltyLedger[]
+  redemptions    RewardRedemption[]
+  participations CampaignParticipant[]
+
+  @@unique([tenantId, idempotencyKey])
+  @@unique([tenantId, reversesId])
+  @@unique([tenantId, id])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, customerId, createdAt])
+  @@index([tenantId, branchId, createdAt])
+  @@map("loyalty_transactions")
+}
+
+// Libro inmutable: un trigger impide UPDATE y DELETE.
+model LoyaltyLedger {
+  id            String     @id @default(uuid()) @db.Uuid
+  seq           BigInt     @default(autoincrement())
+  tenantId      String     @map("tenant_id") @db.Uuid
+  accountId     String     @map("account_id") @db.Uuid
+  customerId    String     @map("customer_id") @db.Uuid
+  transactionId String     @map("transaction_id") @db.Uuid
+  type          LedgerType
+  points        Decimal    @default(0) @db.Decimal(14, 2)
+  visits        Int        @default(0)
+  balanceAfter  Decimal    @map("balance_after") @db.Decimal(14, 2)
+  description   String
+  userId        String?    @map("user_id") @db.Uuid
+  reference     String?
+  createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamptz
+
+  account     LoyaltyAccount     @relation(fields: [tenantId, accountId], references: [tenantId, id])
+  customer    Customer           @relation(fields: [tenantId, customerId], references: [tenantId, id])
+  transaction LoyaltyTransaction @relation(fields: [tenantId, transactionId], references: [tenantId, id])
+  lot         PointLot?
+  lotUses     PointLotUse[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, accountId, seq])
+  @@index([tenantId, transactionId])
+  @@map("loyalty_ledger")
+}
+
+// Lotes de puntos acreditados: permiten vencimiento y consumo FIFO.
+model PointLot {
+  id        String    @id @default(uuid()) @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  accountId String    @map("account_id") @db.Uuid
+  ledgerId  String    @map("ledger_id") @db.Uuid
+  original  Decimal   @db.Decimal(14, 2)
+  remaining Decimal   @db.Decimal(14, 2)
+  expiresAt DateTime? @map("expires_at") @db.Timestamptz
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  account LoyaltyAccount @relation(fields: [tenantId, accountId], references: [tenantId, id])
+  ledger  LoyaltyLedger  @relation(fields: [tenantId, ledgerId], references: [tenantId, id])
+  uses    PointLotUse[]
+
+  @@unique([tenantId, ledgerId])
+  @@unique([tenantId, id])
+  @@index([tenantId, accountId, expiresAt])
+  @@map("point_lots")
+}
+
+// Qué lotes consumió cada débito, para poder restaurarlos en una reversión.
+model PointLotUse {
+  id       String  @id @default(uuid()) @db.Uuid
+  tenantId String  @map("tenant_id") @db.Uuid
+  ledgerId String  @map("ledger_id") @db.Uuid
+  lotId    String  @map("lot_id") @db.Uuid
+  points   Decimal @db.Decimal(14, 2)
+
+  ledger LoyaltyLedger @relation(fields: [tenantId, ledgerId], references: [tenantId, id])
+  lot    PointLot      @relation(fields: [tenantId, lotId], references: [tenantId, id])
+
+  @@index([tenantId, ledgerId])
+  @@map("point_lot_uses")
+}
+
+model CustomerCard {
+  id         String     @id @default(uuid()) @db.Uuid
+  tenantId   String     @map("tenant_id") @db.Uuid
+  customerId String     @map("customer_id") @db.Uuid
+  // Token aleatorio opaco que viaja en el QR. No contiene datos personales.
+  token      String     @unique
+  status     CardStatus @default(ACTIVE)
+  createdAt  DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  revokedAt  DateTime?  @map("revoked_at") @db.Timestamptz
+
+  customer Customer @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Cascade)
+
+  @@index([tenantId, customerId, status])
+  @@map("customer_cards")
+}
+
+// ───────────────────────────── Recompensas ─────────────────────────────
+
+model Reward {
+  id            String       @id @default(uuid()) @db.Uuid
+  tenantId      String       @map("tenant_id") @db.Uuid
+  name          String
+  description   String?
+  imageUrl      String?      @map("image_url")
+  type          RewardType
+  discountValue Decimal?     @map("discount_value") @db.Decimal(12, 2)
+  pointsCost    Decimal      @map("points_cost") @db.Decimal(14, 2)
+  stock         Int? // null = ilimitado
+  validFrom     DateTime?    @map("valid_from") @db.Timestamptz
+  validTo       DateTime?    @map("valid_to") @db.Timestamptz
+  minTierId     String?      @map("min_tier_id") @db.Uuid
+  allBranches   Boolean      @default(true) @map("all_branches")
+  status        RecordStatus @default(ACTIVE)
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+
+  tenant          Tenant                 @relation(fields: [tenantId], references: [id])
+  minTier         LoyaltyTier?           @relation(fields: [tenantId, minTierId], references: [tenantId, id], onDelete: NoAction)
+  branches        RewardBranch[]
+  redemptions     RewardRedemption[]
+  redemptionItems RewardRedemptionItem[]
+  stockMovements  RewardStockMovement[]
+  visitRules      LoyaltyRule[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status])
+  @@map("rewards")
+}
+
+model RewardBranch {
+  tenantId String @map("tenant_id") @db.Uuid
+  rewardId String @map("reward_id") @db.Uuid
+  branchId String @map("branch_id") @db.Uuid
+
+  reward Reward @relation(fields: [tenantId, rewardId], references: [tenantId, id], onDelete: Cascade)
+  branch Branch @relation(fields: [tenantId, branchId], references: [tenantId, id])
+
+  @@id([rewardId, branchId])
+  @@map("reward_branches")
+}
+
+model RewardRedemption {
+  id             String           @id @default(uuid()) @db.Uuid
+  tenantId       String           @map("tenant_id") @db.Uuid
+  customerId     String           @map("customer_id") @db.Uuid
+  accountId      String           @map("account_id") @db.Uuid
+  rewardId       String           @map("reward_id") @db.Uuid
+  transactionId  String           @map("transaction_id") @db.Uuid
+  branchId       String?          @map("branch_id") @db.Uuid
+  source         RedemptionSource @default(POINTS)
+  status         RedemptionStatus @default(PENDING)
+  code           String
+  pointsSpent    Decimal          @map("points_spent") @db.Decimal(14, 2)
+  stockReserved  Boolean          @default(false) @map("stock_reserved")
+  expiresAt      DateTime         @map("expires_at") @db.Timestamptz
+  confirmedAt    DateTime?        @map("confirmed_at") @db.Timestamptz
+  confirmedById  String?          @map("confirmed_by_id") @db.Uuid
+  cancelledAt    DateTime?        @map("cancelled_at") @db.Timestamptz
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+
+  customer       Customer               @relation(fields: [tenantId, customerId], references: [tenantId, id])
+  account        LoyaltyAccount         @relation(fields: [tenantId, accountId], references: [tenantId, id])
+  reward         Reward                 @relation(fields: [tenantId, rewardId], references: [tenantId, id])
+  transaction    LoyaltyTransaction     @relation(fields: [tenantId, transactionId], references: [tenantId, id])
+  branch         Branch?                @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: NoAction)
+  items          RewardRedemptionItem[]
+  stockMovements RewardStockMovement[]
+
+  @@unique([tenantId, code])
+  @@unique([tenantId, id])
+  @@index([tenantId, status, createdAt])
+  @@index([tenantId, customerId])
+  @@map("reward_redemptions")
+}
+
+model RewardRedemptionItem {
+  id           String  @id @default(uuid()) @db.Uuid
+  tenantId     String  @map("tenant_id") @db.Uuid
+  redemptionId String  @map("redemption_id") @db.Uuid
+  rewardId     String  @map("reward_id") @db.Uuid
+  rewardName   String  @map("reward_name")
+  quantity     Int     @default(1)
+  unitPoints   Decimal @map("unit_points") @db.Decimal(14, 2)
+
+  redemption RewardRedemption @relation(fields: [tenantId, redemptionId], references: [tenantId, id])
+  reward     Reward           @relation(fields: [tenantId, rewardId], references: [tenantId, id])
+
+  @@index([tenantId, redemptionId])
+  @@map("reward_redemption_items")
+}
+
+model RewardStockMovement {
+  id           String            @id @default(uuid()) @db.Uuid
+  tenantId     String            @map("tenant_id") @db.Uuid
+  rewardId     String            @map("reward_id") @db.Uuid
+  redemptionId String?           @map("redemption_id") @db.Uuid
+  type         StockMovementType
+  quantity     Int
+  userId       String?           @map("user_id") @db.Uuid
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz
+
+  reward     Reward            @relation(fields: [tenantId, rewardId], references: [tenantId, id])
+  redemption RewardRedemption? @relation(fields: [tenantId, redemptionId], references: [tenantId, id], onDelete: NoAction)
+
+  @@index([tenantId, rewardId, createdAt])
+  @@map("reward_stock_movements")
+}
+
+// ───────────────────────────── Marketing ─────────────────────────────
+
+model Campaign {
+  id                 String          @id @default(uuid()) @db.Uuid
+  tenantId           String          @map("tenant_id") @db.Uuid
+  name               String
+  description        String?
+  type               CampaignType
+  benefit            CampaignBenefit
+  benefitValue       Decimal         @map("benefit_value") @db.Decimal(12, 2)
+  startsAt           DateTime        @map("starts_at") @db.Timestamptz
+  endsAt             DateTime        @map("ends_at") @db.Timestamptz
+  // Segmento: { minPurchase?: number, inactiveDays?: number }
+  segment            Json            @default("{}")
+  maxUsesPerCustomer Int?            @map("max_uses_per_customer")
+  maxTotalUses       Int?            @map("max_total_uses")
+  status             CampaignStatus  @default(DRAFT)
+  createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime        @updatedAt @map("updated_at") @db.Timestamptz
+
+  tenant        Tenant                @relation(fields: [tenantId], references: [id])
+  participants  CampaignParticipant[]
+  notifications Notification[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status, startsAt, endsAt])
+  @@map("campaigns")
+}
+
+model CampaignParticipant {
+  id            String    @id @default(uuid()) @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  campaignId    String    @map("campaign_id") @db.Uuid
+  customerId    String    @map("customer_id") @db.Uuid
+  transactionId String    @map("transaction_id") @db.Uuid
+  bonusPoints   Decimal   @map("bonus_points") @db.Decimal(14, 2)
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  campaign    Campaign           @relation(fields: [tenantId, campaignId], references: [tenantId, id])
+  customer    Customer           @relation(fields: [tenantId, customerId], references: [tenantId, id])
+  transaction LoyaltyTransaction @relation(fields: [tenantId, transactionId], references: [tenantId, id])
+
+  @@unique([campaignId, transactionId])
+  @@index([tenantId, campaignId, customerId])
+  @@map("campaign_participants")
+}
+
+// Cola preparada para correo/WhatsApp. Solo se encola con consentimiento.
+model Notification {
+  id         String             @id @default(uuid()) @db.Uuid
+  tenantId   String             @map("tenant_id") @db.Uuid
+  customerId String             @map("customer_id") @db.Uuid
+  campaignId String?            @map("campaign_id") @db.Uuid
+  channel    ConsentChannel
+  subject    String
+  body       String
+  status     NotificationStatus @default(PENDING)
+  error      String?
+  sentAt     DateTime?          @map("sent_at") @db.Timestamptz
+  createdAt  DateTime           @default(now()) @map("created_at") @db.Timestamptz
+
+  customer Customer  @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Cascade)
+  campaign Campaign? @relation(fields: [tenantId, campaignId], references: [tenantId, id], onDelete: NoAction)
+
+  @@index([tenantId, status, createdAt])
+  @@map("notifications")
+}
+
+// ───────────────────────────── Suscripciones ─────────────────────────────
+
+model Plan {
+  id           String   @id @default(uuid()) @db.Uuid
+  code         String   @unique
+  name         String
+  description  String?
+  priceMonthly Decimal? @map("price_monthly") @db.Decimal(10, 2) // null = a medida
+  priceYearly  Decimal? @map("price_yearly") @db.Decimal(10, 2)
+  maxBranches  Int?     @map("max_branches") // null = sin límite
+  maxCustomers Int?     @map("max_customers")
+  maxStaff     Int?     @map("max_staff")
+  isActive     Boolean  @default(true) @map("is_active")
+  sortOrder    Int      @default(0) @map("sort_order")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  subscriptions Subscription[]
+
+  @@map("plans")
+}
+
+model Subscription {
+  id                 String             @id @default(uuid()) @db.Uuid
+  tenantId           String             @map("tenant_id") @db.Uuid
+  planId             String             @map("plan_id") @db.Uuid
+  status             SubscriptionStatus @default(TRIALING)
+  billingCycle       BillingCycle       @default(MONTHLY) @map("billing_cycle")
+  price              Decimal            @default(0) @db.Decimal(10, 2)
+  currentPeriodStart DateTime           @map("current_period_start") @db.Timestamptz
+  currentPeriodEnd   DateTime           @map("current_period_end") @db.Timestamptz
+  cancelAtPeriodEnd  Boolean            @default(false) @map("cancel_at_period_end")
+  // Límites propios (Enterprise). null = usar los del plan.
+  maxBranches        Int?               @map("max_branches")
+  maxCustomers       Int?               @map("max_customers")
+  maxStaff           Int?               @map("max_staff")
+  createdAt          DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id])
+  plan     Plan      @relation(fields: [planId], references: [id])
+  payments Payment[]
+
+  // Una suscripción vigente por empresa; el historial queda en pagos y auditoría.
+  @@unique([tenantId])
+  @@unique([tenantId, id])
+  @@map("subscriptions")
+}
+
+model Payment {
+  id             String        @id @default(uuid()) @db.Uuid
+  tenantId       String        @map("tenant_id") @db.Uuid
+  subscriptionId String        @map("subscription_id") @db.Uuid
+  amount         Decimal       @db.Decimal(10, 2)
+  currency       String        @default("PEN")
+  method         PaymentMethod
+  status         PaymentStatus @default(PENDING)
+  billingCycle   BillingCycle  @map("billing_cycle")
+  reference      String?
+  periodStart    DateTime?     @map("period_start") @db.Timestamptz
+  periodEnd      DateTime?     @map("period_end") @db.Timestamptz
+  paidAt         DateTime?     @map("paid_at") @db.Timestamptz
+  reviewedById   String?       @map("reviewed_by_id") @db.Uuid
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz
+
+  tenant       Tenant       @relation(fields: [tenantId], references: [id])
+  subscription Subscription @relation(fields: [tenantId, subscriptionId], references: [tenantId, id])
+
+  @@index([tenantId, createdAt])
+  @@index([status, paidAt])
+  @@map("payments")
+}
+
+// ───────────────────────────── Auditoría ─────────────────────────────
+
+model AuditLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String?  @map("tenant_id") @db.Uuid // null = acción de plataforma
+  userId    String?  @map("user_id") @db.Uuid
+  actorName String?  @map("actor_name")
+  action    String
+  entity    String
+  entityId  String?  @map("entity_id")
+  data      Json?
+  ip        String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, userId, createdAt])
+  @@map("audit_logs")
+}

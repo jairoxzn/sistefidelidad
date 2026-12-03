@@ -1,0 +1,4 @@
+{
+  "framework": "nextjs",
+  "crons": [{ "path": "/api/cron/maintenance", "schedule": "0 8 * * *" }]
+}

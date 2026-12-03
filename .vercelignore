@@ -1,0 +1,11 @@
+# Nunca subir secretos ni artefactos locales al desplegar con la CLI
+.env
+.env.*
+!.env.example
+node_modules
+.next
+src/generated
+coverage
+test-results
+playwright-report
+*.tsbuildinfo
