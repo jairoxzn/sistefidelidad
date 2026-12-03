@@ -19,7 +19,8 @@ export default async function DashboardHome({ searchParams }: { searchParams: Pr
   return (
     <>
       <PageHeader title="Resumen" description="Últimos 30 días.">
-        <Button asChild variant="outline"><Link href={`/portal/${tenant.slug}`} target="_blank"><ExternalLink /> Portal de clientes</Link></Button>
+        {/* Enlace normal: se abre en otra pestaña, y precargarlo traería imágenes que aquí no se usan. */}
+        <Button asChild variant="outline"><a href={`/portal/${tenant.slug}`} target="_blank" rel="noreferrer"><ExternalLink /> Portal de clientes</a></Button>
         {can(ctx, "operations.register") && <Button asChild><Link href="/dashboard/operate"><ScanLine /> Abrir caja</Link></Button>}
       </PageHeader>
       {denied && <p role="alert" className="mb-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">Su rol no tiene acceso a esa sección.</p>}

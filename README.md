@@ -94,6 +94,7 @@ Al agregar una tabla de negocio, su migración debe habilitar RLS, crear la pol�
 ### Motor y ledger
 
 - **Número de socio:** correlativo por empresa; lo asigna un trigger al crear el cliente (`customers.member_number`).
+- **Tarjeta en PDF:** `/portal/<negocio>/card/pdf` entrega la del cliente con sesión. Solo incluye logotipo y portada subidos a Vercel Blob (no se descargan enlaces ajenos desde el servidor).
 - **Tarjeta digital:** `modules/portal/card.ts` decide qué mostrar según el programa (sellos o puntos); la foto de fondo es la imagen de portada de la empresa.
 - Los puntos se calculan solo en el servidor con la regla vigente. Cambiar reglas publica una versión nueva.
 - `loyalty_ledger` y `audit_logs` son inmutables (triggers). Los errores se corrigen con reversiones.

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { chromium, expect, test, type Page } from "@playwright/test";
 import QRCode from "qrcode";
 import { createSuperadmin, login, PASSWORD, query } from "./helpers";
@@ -179,6 +179,17 @@ test("flujo completo: registro, caja, QR, canje, portal, permisos y superadmin",
     await portal.getByRole("button", { name: "Crear mi acceso" }).click();
     await expect(portal.getByTestId("loyalty-card")).toContainText("5", { timeout: 60_000 });
     await shot(portal, "06-portal");
+
+    await portal.getByRole("link", { name: "Tarjeta" }).click();
+    const [download] = await Promise.all([
+      portal.waitForEvent("download"),
+      portal.getByRole("link", { name: "Descargar PDF" }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe(`tarjeta-${slug}-0001.pdf`);
+    expect(readFileSync(await download.path()).subarray(0, 5).toString()).toBe("%PDF-");
+    // Sin sesión no se entrega la tarjeta de nadie.
+    const anonymous = await (await browser.newContext({ baseURL })).request.get(`/portal/${slug}/card/pdf`, { maxRedirects: 0 });
+    expect(anonymous.status()).toBe(303);
 
     await portal.getByRole("link", { name: "Premios" }).click();
     await portal.getByRole("button", { name: "Canjear" }).click();
